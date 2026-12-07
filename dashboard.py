@@ -66,8 +66,9 @@ MAX_TEXT = 2_000_000  # bytes; larger files count toward size only
 
 def git(root: Path, *args: str) -> str | None:
     try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=60)
+                           encoding="utf-8", errors="replace", timeout=60, creationflags=flags)
         return r.stdout if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -727,7 +728,43 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def scan_all() -> None:
+    """Silently scan every existing folder in recent.json and record history snapshots."""
+    log_path = HERE / "autoscan.log"
+    t0 = time.perf_counter()
+    ok = skipped = failed = 0
+    errors: list[str] = []
+    for raw in load_recent():
+        root = Path(raw).expanduser()
+        if not root.is_dir():
+            skipped += 1
+            continue
+        try:
+            d = scan(root.resolve())
+            record(d)
+            ok += 1
+        except Exception as ex:
+            failed += 1
+            errors.append(f"{root.name}: {type(ex).__name__}: {ex}")
+    elapsed = time.perf_counter() - t0
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    line = f"{stamp}  scanned={ok} skipped={skipped} failed={failed} elapsed={elapsed:.1f}s\n"
+    if errors:
+        line += "".join(f"  ERR {e}\n" for e in errors)
+    try:
+        if log_path.exists() and log_path.stat().st_size > 200_000:
+            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]
+            log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with log_path.open("a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        pass
+
+
 def main() -> None:
+    if "--scan-all" in sys.argv[1:]:
+        scan_all()
+        return
     args = [a for a in sys.argv[1:] if a != "--no-browser"]
     open_browser = "--no-browser" not in sys.argv
     target = args[0] if args else ""
