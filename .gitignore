@@ -3,3 +3,12 @@ history/
 recent.json
 test_render.html
 autoscan.log
+/cache/
+/briefs/
+/lobby/
+/settings.json
+/visits.json
+/.build-lock
+/.tmp/
+/docs/
+/docs/upgrade/
